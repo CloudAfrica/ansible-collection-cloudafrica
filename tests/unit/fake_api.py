@@ -1,0 +1,77 @@
+# Copyright (c) CloudAfrica
+# SPDX-License-Identifier: Apache-2.0
+from __future__ import annotations
+
+import json
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlsplit
+
+TOKEN = "cak_test_secret_token_value"
+
+
+def problem(slug, status, detail="", title="Problem", **extra):
+    body = {"type": "https://api.cloudafrica.net/problems/" + slug, "title": title, "status": status, "detail": detail}
+    body.update(extra)
+    return status, {"Content-Type": "application/problem+json"}, body
+
+
+def ok(body, status=200, headers=None):
+    return status, dict(headers or {}), body
+
+
+class FakeApi:
+    """A real local HTTP server that answers from a script, so the stdlib transport is exercised."""
+
+    def __init__(self):
+        self.requests = []
+        self._script = {}
+        self._lock = threading.Lock()
+        api = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def _serve(self):
+                parts = urlsplit(self.path)
+                length = int(self.headers.get("Content-Length") or 0)
+                if length:
+                    self.rfile.read(length)
+                with api._lock:
+                    api.requests.append(
+                        {
+                            "method": self.command,
+                            "path": parts.path,
+                            "query": {k: v[0] for k, v in parse_qs(parts.query).items()},
+                            "headers": {k.lower(): v for k, v in self.headers.items()},
+                        }
+                    )
+                    queue = api._script.get((self.command, parts.path))
+                    reply = queue.pop(0) if queue else problem("unscripted", 599, "no scripted reply")
+                status, headers, body = reply
+                raw = body if isinstance(body, bytes) else json.dumps(body).encode()
+                self.send_response(status)
+                for name, value in headers.items():
+                    self.send_header(name, value)
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+
+            do_GET = do_POST = do_PUT = do_DELETE = _serve
+
+        self._server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.endpoint = "http://127.0.0.1:%d" % self._server.server_address[1]
+        self._thread = threading.Thread(target=lambda: self._server.serve_forever(poll_interval=0.01), daemon=True)
+        self._thread.start()
+
+    def on(self, method, path, *replies):
+        with self._lock:
+            self._script.setdefault((method, path), []).extend(replies)
+
+    def seen(self, method=None, path=None):
+        return [r for r in self.requests if (method is None or r["method"] == method) and (path is None or r["path"] == path)]
+
+    def close(self):
+        self._server.shutdown()
+        self._server.server_close()

@@ -1,0 +1,39 @@
+# cloudafrica.cloud
+
+Ansible collection for the [CloudAfrica](https://cloudafrica.net) public API.
+
+| Plugin | Type | What it does |
+|---|---|---|
+| `cloudafrica.cloud.inventory` | inventory | Builds hosts and groups from your VMs. |
+| `cloudafrica.cloud.vm_info` | module | Reads one VM, VMs by name, or all VMs. |
+| `cloudafrica.cloud.vm_action` | module | Starts, shuts down, force-stops or reboots a VM, or starts a backup. |
+
+Requires `ansible-core` 2.20 or newer. The collection has no Python dependencies beyond ansible-core.
+
+## Authentication
+
+Create a service-account token (`cak_…`) in the Developer section of the customer portal. The plugins read it from
+`CLOUDAFRICA_TOKEN`, or from the `token` option. Never commit a token. `CLOUDAFRICA_ENDPOINT` or the `endpoint` option
+override the default `https://api.cloudafrica.net`, without `/v1`. An `http` endpoint is accepted only for `localhost` or
+a loopback address.
+
+Scopes: `read:compute` for the inventory and `vm_info`; `write:compute` for `start`, `shutdown`, `force_stop` and
+`reboot`; `write:backup` for `backup`.
+
+## Development
+
+```sh
+# ansible-test needs the collection under ansible_collections/cloudafrica/cloud
+mkdir -p ansible_collections/cloudafrica && git clone . ansible_collections/cloudafrica/cloud
+cd ansible_collections/cloudafrica/cloud
+ansible-test sanity --docker default
+ansible-test units --docker default
+python tools/drift_check.py
+```
+
+`openapi.json` is pinned; `openapi.source` records where it came from. `tools/drift_check.py` checks every call the
+client makes (the `API_USES` table in `plugins/module_utils/client.py`) against it.
+
+## Licence
+
+Apache-2.0.

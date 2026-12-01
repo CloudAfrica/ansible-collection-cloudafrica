@@ -1,0 +1,22 @@
+namespace: cloudafrica
+name: cloud
+version: 0.1.0
+readme: README.md
+authors:
+  - CloudAfrica
+description: Inventory and VM modules for the CloudAfrica public API.
+license:
+  - Apache-2.0
+tags:
+  - cloud
+  - infrastructure
+repository: https://github.com/CloudAfrica/ansible-collection-cloudafrica
+documentation: https://github.com/CloudAfrica/ansible-collection-cloudafrica#readme
+homepage: https://cloudafrica.net
+issues: https://github.com/CloudAfrica/ansible-collection-cloudafrica/issues
+build_ignore:
+  - .git
+  - .github
+  - tests/output
+  - tools
+  - '*.tar.gz'
