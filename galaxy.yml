@@ -1,6 +1,6 @@
 namespace: cloudafrica
 name: cloud
-version: 0.1.0
+version: 0.1.0-rc1
 readme: README.md
 authors:
   - CloudAfrica
@@ -19,4 +19,6 @@ build_ignore:
   - .github
   - tests/output
   - tools
+  - openapi.json
+  - openapi.source
   - '*.tar.gz'
