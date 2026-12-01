@@ -24,7 +24,8 @@ def load():
     return module
 
 
-def run(tmp_path, table, spec=SPEC, source="gateway OpenAPI, test"):
+def run(tmp_path, table, spec=None, source="gateway OpenAPI, test"):
+    spec = SPEC if spec is None else spec
     client = tmp_path / "client.py"
     client.write_text("API_USES = %r\n" % (table,))
     (tmp_path / "openapi.json").write_text(json.dumps(spec))

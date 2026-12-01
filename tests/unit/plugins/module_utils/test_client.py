@@ -404,7 +404,7 @@ def test_the_token_is_in_no_exception_message_or_body(api, make_client):
     client = make_client()
     errors = []
     api.on("GET", VMS, problem("forbidden", 403, "no", extra="x"), (500, {}, TOKEN.encode()))
-    for _ in range(2):
+    for attempt in range(2):
         try:
             client.list_vms()
         except CloudAfricaError as exc:

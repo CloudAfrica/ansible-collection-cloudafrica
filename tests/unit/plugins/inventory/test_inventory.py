@@ -1,0 +1,208 @@
+# Copyright (c) CloudAfrica
+# SPDX-License-Identifier: Apache-2.0
+from __future__ import annotations
+
+import pytest
+from ansible.errors import AnsibleError
+from ansible.inventory.data import InventoryData
+from ansible.parsing.dataloader import DataLoader
+from ansible.plugins.loader import inventory_loader
+
+from ...fake_api import TOKEN, ok, problem, vm
+
+
+@pytest.fixture
+def plugin(monkeypatch):
+    monkeypatch.delenv("CLOUDAFRICA_TOKEN", raising=False)
+    monkeypatch.delenv("CLOUDAFRICA_ENDPOINT", raising=False)
+    inv = inventory_loader.get("cloudafrica.cloud.inventory")
+    assert inv is not None, "the collection is not on the collections path"
+    inv.inventory = InventoryData()
+    warnings = []
+    inv.display = type(
+        "D",
+        (),
+        {
+            "warning": lambda self, msg, *a, **k: warnings.append(msg),
+            "vvv": lambda self, msg, *a, **k: warnings.append("vvv:" + msg),
+        },
+    )()
+    inv.warnings = warnings
+    return inv
+
+
+def write_config(tmp_path, body):
+    path = tmp_path / "prod.cloudafrica.yml"
+    path.write_text("plugin: cloudafrica.cloud.inventory\n" + body)
+    return str(path)
+
+
+def populate(plugin, vms, **options):
+    base = {"plugin": "cloudafrica.cloud.inventory", "token": TOKEN}
+    base.update(options)
+    plugin.set_options(direct=base)
+    plugin._populate(vms)
+    return plugin.inventory
+
+
+def hostvars(inventory, name):
+    return inventory.get_host(name).get_vars()
+
+
+def test_hosts_get_prefixed_snake_cased_vars_and_an_address(plugin):
+    inv = populate(plugin, [vm("a", publicIp="203.0.113.5", privateIp="10.0.0.5")])
+    host = hostvars(inv, "web-1")
+    assert host["ansible_host"] == "203.0.113.5"
+    assert host["cloudafrica_vpc_name"] == "prod net"
+    assert host["cloudafrica_id"] == "a"
+    assert host["cloudafrica_cpu"] == {"cores": 2}
+    assert host["cloudafrica_memory"] == {"total_mb": 2048}
+
+
+def test_default_groups(plugin):
+    inv = populate(plugin, [vm("a", publicIp="203.0.113.5", status="Running")])
+    groups = sorted(g for g in inv.groups if g not in ("all", "ungrouped"))
+    assert groups == ["cloudafrica", "cloudafrica_dc_jnb1", "cloudafrica_status_running", "cloudafrica_vpc_prod_net"]
+    assert "web-1" in inv.groups["cloudafrica"].get_hosts().__repr__() or any(
+        h.name == "web-1" for h in inv.groups["cloudafrica"].get_hosts()
+    )
+
+
+def test_a_vm_without_an_address_is_skipped_quietly(plugin):
+    inv = populate(plugin, [vm("a", publicIp=None, privateIp=None), vm("b", name="db", publicIp="1.2.3.4")])
+    assert "web-1" not in inv.hosts and "db" in inv.hosts
+    assert any(m.startswith("vvv:") and "web-1" in m for m in plugin.warnings)
+    assert not [m for m in plugin.warnings if not m.startswith("vvv:")]
+
+
+def test_the_default_preference_is_public_then_private(plugin):
+    inv = populate(plugin, [vm("a", publicIp=None, privateIp="10.9.9.9"), vm("b", name="db", publicIp="5.5.5.5", privateIp="10.1.1.1")])
+    assert hostvars(inv, "web-1")["ansible_host"] == "10.9.9.9"
+    assert hostvars(inv, "db")["ansible_host"] == "5.5.5.5"
+
+
+def test_preference_can_put_private_first(plugin):
+    inv = populate(plugin, [vm("b", publicIp="5.5.5.5", privateIp="10.1.1.1")], ansible_host_preference=["private_ip", "public_ip"])
+    assert hostvars(inv, "web-1")["ansible_host"] == "10.1.1.1"
+
+
+@pytest.mark.parametrize("field,expected", [("name", "My VM"), ("slug", "my-vm"), ("id", "vm-7")])
+def test_hostname_choices(plugin, field, expected):
+    inv = populate(plugin, [vm("vm-7", name="My VM", publicIp="1.1.1.1")], hostname=field)
+    assert list(inv.hosts) == [expected]
+
+
+def test_duplicate_names_keep_the_oldest_plain_and_rename_later_ones_with_a_warning(plugin):
+    vms = [
+        vm("vm-new", name="web", publicIp="1.1.1.2", createdAt="2026-03-01T00:00:00Z"),
+        vm("vm-old", name="web", publicIp="1.1.1.1", createdAt="2026-01-01T00:00:00Z"),
+        vm("vm-mid", name="web", publicIp="1.1.1.3", createdAt="2026-02-01T00:00:00Z"),
+    ]
+    inv = populate(plugin, vms)
+    assert sorted(inv.hosts) == ["web", "web_vm-mid", "web_vm-new"]
+    assert hostvars(inv, "web")["cloudafrica_id"] == "vm-old"
+    warned = [m for m in plugin.warnings if not m.startswith("vvv:")]
+    assert len(warned) == 1 and "web_vm-mid" in warned[0] and "web_vm-new" in warned[0]
+
+
+def test_slug_collisions_are_deduped_the_same_way(plugin):
+    vms = [
+        vm("a", name="web 1", publicIp="1.1.1.1", createdAt="2026-01-01T00:00:00Z"),
+        vm("b", name="web-1", publicIp="1.1.1.2", createdAt="2026-02-01T00:00:00Z"),
+    ]
+    inv = populate(plugin, vms, hostname="slug")
+    assert sorted(inv.hosts) == ["web-1", "web-1_b"]
+
+
+def test_a_vm_seen_on_two_pages_is_one_host(plugin):
+    inv = populate(plugin, [vm("a", publicIp="1.1.1.1"), vm("a", publicIp="1.1.1.1")])
+    assert list(inv.hosts) == ["web-1"]
+    assert not [m for m in plugin.warnings if not m.startswith("vvv:")]
+
+
+def test_the_status_filter_drops_vms_without_renaming_the_others(plugin):
+    vms = [
+        vm("old", name="web", status="stopped", publicIp="1.1.1.1", createdAt="2026-01-01T00:00:00Z"),
+        vm("new", name="web", status="running", publicIp="1.1.1.2", createdAt="2026-02-01T00:00:00Z"),
+    ]
+    inv = populate(plugin, vms, status=["running"])
+    assert list(inv.hosts) == ["web_new"]
+
+
+def test_keyed_groups_compose_and_groups_work(plugin, tmp_path):
+    path = write_config(
+        tmp_path,
+        "token: %s\n"
+        "strict: true\n"
+        "keyed_groups:\n  - key: cloudafrica_image\n    prefix: image\n"
+        "compose:\n  site: cloudafrica_datacenter\n"
+        "groups:\n  big: cloudafrica_cpu.cores >= 2\n" % TOKEN,
+    )
+    plugin.loader = DataLoader()
+    plugin._read_config_data(path)
+    plugin._populate([vm("a", publicIp="1.1.1.1")])
+    inv = plugin.inventory
+    assert [g for g in inv.groups if g.startswith("image_ubuntu")], sorted(inv.groups)
+    assert "big" in inv.groups
+    assert hostvars(inv, "web-1")["site"] == "jnb1"
+
+
+def test_tag_groups_are_not_created_in_v0_1(plugin):
+    inv = populate(plugin, [vm("a", publicIp="1.1.1.1")])
+    assert not [g for g in inv.groups if g.startswith("cloudafrica_tag_")]
+
+
+# -- parse: config file, fake API, cache, errors ----------------------------
+
+
+def test_verify_file_wants_a_cloudafrica_yml_name(plugin, tmp_path):
+    good = write_config(tmp_path, "")
+    other = tmp_path / "hosts.yml"
+    other.write_text("plugin: cloudafrica.cloud.inventory\n")
+    assert plugin.verify_file(good) is True
+    assert plugin.verify_file(str(other)) is False
+    yaml_ext = tmp_path / "x.cloudafrica.yaml"
+    yaml_ext.write_text("plugin: cloudafrica.cloud.inventory\n")
+    assert plugin.verify_file(str(yaml_ext)) is True
+
+
+def test_parse_reads_every_page_from_the_api(plugin, api, tmp_path):
+    api.on(
+        "GET",
+        "/v1/vms",
+        ok({"data": [vm("a", publicIp="1.1.1.1")], "nextCursor": "c"}),
+        ok({"data": [vm("b", name="db", publicIp="1.1.1.2")]}),
+    )
+    path = write_config(tmp_path, "token: %s\nendpoint: %s\n" % (TOKEN, api.endpoint))
+    plugin.parse(plugin.inventory, DataLoader(), path, cache=False)
+    assert sorted(plugin.inventory.hosts) == ["db", "web-1"]
+    assert api.requests[0]["headers"]["authorization"] == "Bearer " + TOKEN
+
+
+def test_parse_reads_the_token_from_the_environment(plugin, api, tmp_path, monkeypatch):
+    monkeypatch.setenv("CLOUDAFRICA_TOKEN", TOKEN)
+    monkeypatch.setenv("CLOUDAFRICA_ENDPOINT", api.endpoint)
+    api.on("GET", "/v1/vms", ok({"data": [vm("a", publicIp="1.1.1.1")]}))
+    plugin.parse(plugin.inventory, DataLoader(), write_config(tmp_path, ""), cache=False)
+    assert list(plugin.inventory.hosts) == ["web-1"]
+
+
+def test_a_missing_token_is_an_error(plugin, tmp_path):
+    with pytest.raises(AnsibleError, match="token is required"):
+        plugin.parse(plugin.inventory, DataLoader(), write_config(tmp_path, ""), cache=False)
+
+
+def test_an_http_endpoint_off_loopback_is_refused(plugin, tmp_path):
+    path = write_config(tmp_path, "token: %s\nendpoint: http://api.example.com\n" % TOKEN)
+    with pytest.raises(AnsibleError, match="https") as exc:
+        plugin.parse(plugin.inventory, DataLoader(), path, cache=False)
+    assert TOKEN not in str(exc.value)
+
+
+def test_an_api_error_is_an_inventory_error_without_the_token(plugin, api, tmp_path):
+    api.on("GET", "/v1/vms", problem("forbidden", 403, "missing scope read:compute"))
+    path = write_config(tmp_path, "token: %s\nendpoint: %s\n" % (TOKEN, api.endpoint))
+    with pytest.raises(AnsibleError) as exc:
+        plugin.parse(plugin.inventory, DataLoader(), path, cache=False)
+    assert "read:compute" in str(exc.value)
+    assert TOKEN not in str(exc.value)

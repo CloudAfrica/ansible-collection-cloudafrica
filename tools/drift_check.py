@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 # Copyright (c) CloudAfrica
 # SPDX-License-Identifier: Apache-2.0
 """Check the API calls the collection makes against the pinned openapi.json.

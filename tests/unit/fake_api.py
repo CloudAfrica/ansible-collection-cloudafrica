@@ -75,3 +75,24 @@ class FakeApi:
     def close(self):
         self._server.shutdown()
         self._server.server_close()
+
+
+def vm(vm_id="vm-1", name="web-1", status="running", **fields):
+    body = {
+        "id": vm_id,
+        "name": name,
+        "slug": name.lower().replace(" ", "-"),
+        "status": status,
+        "cpu": {"cores": 2},
+        "memory": {"totalMb": 2048},
+        "disk": {"sizeGb": 40},
+        "privateIp": "10.0.0.%d" % (abs(hash(vm_id)) % 200 + 1),
+        "publicIp": None,
+        "image": "ubuntu-24.04",
+        "datacenter": "jnb1",
+        "vpcName": "prod net",
+        "vpcId": "vpc-1",
+        "createdAt": "2026-01-01T00:00:00Z",
+    }
+    body.update(fields)
+    return body

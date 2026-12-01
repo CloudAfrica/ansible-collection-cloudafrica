@@ -182,7 +182,7 @@ class CloudAfricaClient:
             query = {"limit": PAGE_LIMIT}
             if cursor:
                 query["cursor"] = cursor
-            _, _, page = self._request("GET", "/v1/vms", query=query)
+            page = self._request("GET", "/v1/vms", query=query)[2]
             vms.extend(page.get("data") or [])
             cursor = page.get("nextCursor")
             if not cursor:
@@ -192,8 +192,7 @@ class CloudAfricaClient:
             seen.add(cursor)
 
     def get_vm(self, vm_id):
-        _, _, vm = self._request("GET", "/v1/vms/%s" % quote(vm_id, safe=""))
-        return vm
+        return self._request("GET", "/v1/vms/%s" % quote(vm_id, safe=""))[2]
 
     def vm_action(self, vm_id, action, shutdown_timeout=None):
         """Start an action. Returns the operation: ``{"operationId", "location"}``."""
@@ -203,12 +202,11 @@ class CloudAfricaClient:
         if action == "shutdown" and shutdown_timeout is not None:
             query["timeout"] = int(shutdown_timeout)
         path = "/v1/vms/%s/actions/%s" % (quote(vm_id, safe=""), action.replace("_", "-"))
-        _, headers, body = self._request("POST", path, query=query)
+        _status, headers, body = self._request("POST", path, query=query)
         return {"operationId": body.get("operationId"), "location": headers.get("Location")}
 
     def get_operation(self, location):
-        _, _, op = self._request("GET", self._location_url(location), absolute=True)
-        return op
+        return self._request("GET", self._location_url(location), absolute=True)[2]
 
     def wait_for_operation(self, location, timeout=600):
         """Poll an operation until it completes. Raises OperationError or OperationTimeout."""
@@ -216,7 +214,7 @@ class CloudAfricaClient:
         deadline = self._clock() + timeout
         delay = POLL_START
         while True:
-            _, _, op = self._request("GET", url, absolute=True)
+            op = self._request("GET", url, absolute=True)[2]
             state = str(op.get("state") or "").lower()
             if state == "complete":
                 return op
