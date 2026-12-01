@@ -1,0 +1,194 @@
+# Manual run against staging. See tests/integration/README.md.
+- name: Check the staging inputs are set
+  ansible.builtin.assert:
+    that:
+      - lookup('env', item) | length > 0
+    fail_msg: "{{ item }} is not set. See tests/integration/README.md."
+    quiet: true
+  loop:
+    - CLOUDAFRICA_TOKEN
+    - CLOUDAFRICA_ENDPOINT
+    - CLOUDAFRICA_TEST_OS_IMAGE_ID
+    - CLOUDAFRICA_TEST_DATACENTER
+    - CLOUDAFRICA_TEST_VPC_ID
+
+- name: Set the test facts
+  ansible.builtin.set_fact:
+    it_endpoint: "{{ lookup('env', 'CLOUDAFRICA_ENDPOINT') | regex_replace('/+$', '') }}"
+    it_vm_name: "ansible-it-{{ 99999999 | random }}"
+    it_inventory: "{{ output_dir }}/cloudafrica.yml"
+
+- name: Run the test and always report the VM it made
+  block:
+    - name: Create a VM through the API
+      ansible.builtin.uri:
+        url: "{{ it_endpoint }}/v1/vms"
+        method: POST
+        status_code: 202
+        headers:
+          Authorization: "Bearer {{ lookup('env', 'CLOUDAFRICA_TOKEN') }}"
+          Idempotency-Key: "{{ it_vm_name }}"
+        body_format: json
+        body:
+          name: "{{ it_vm_name }}"
+          osImageId: "{{ lookup('env', 'CLOUDAFRICA_TEST_OS_IMAGE_ID') }}"
+          datacenterSlug: "{{ lookup('env', 'CLOUDAFRICA_TEST_DATACENTER') }}"
+          vpcResourceId: "{{ lookup('env', 'CLOUDAFRICA_TEST_VPC_ID') }}"
+          vcpu: 2
+          ramMib: 2048
+          bootDiskGib: 20
+          termsAccepted: true
+      register: it_create
+      no_log: true
+
+    - name: Wait for the VM to be created
+      ansible.builtin.uri:
+        url: "{{ it_create.location }}"
+        headers:
+          Authorization: "Bearer {{ lookup('env', 'CLOUDAFRICA_TOKEN') }}"
+      register: it_op
+      until: (it_op.json.state | default('pending')) in ['complete', 'failed', 'cancelled']
+      retries: 90
+      delay: 10
+      no_log: true
+
+    - name: Check the create finished
+      ansible.builtin.assert:
+        that: it_op.json.state == 'complete'
+
+    - name: Find the VM by name
+      cloudafrica.cloud.vm_info:
+        name: "{{ it_vm_name }}"
+      register: found
+
+    - name: Check vm_info found exactly it
+      ansible.builtin.assert:
+        that:
+          - found.vms | length == 1
+          - found.vms[0].name == it_vm_name
+    - ansible.builtin.set_fact:
+        it_vm_id: "{{ found.vms[0].id }}"
+
+    - name: Write an inventory source
+      ansible.builtin.copy:
+        dest: "{{ it_inventory }}"
+        content: |
+          plugin: cloudafrica.cloud.inventory
+          hostname: name
+        mode: "0600"
+
+    - name: Show the inventory graph
+      ansible.builtin.command: ansible-inventory -i {{ it_inventory | quote }} --graph
+      environment:
+        CLOUDAFRICA_TOKEN: "{{ lookup('env', 'CLOUDAFRICA_TOKEN') }}"
+        CLOUDAFRICA_ENDPOINT: "{{ it_endpoint }}"
+      register: graph
+      changed_when: false
+
+    - name: Show the VM's host vars
+      ansible.builtin.command: ansible-inventory -i {{ it_inventory | quote }} --host {{ it_vm_name | quote }}
+      environment:
+        CLOUDAFRICA_TOKEN: "{{ lookup('env', 'CLOUDAFRICA_TOKEN') }}"
+        CLOUDAFRICA_ENDPOINT: "{{ it_endpoint }}"
+      register: host_out
+      changed_when: false
+
+    - name: Check the inventory has the VM, its default group and its id
+      ansible.builtin.assert:
+        that:
+          - "'@cloudafrica:' in graph.stdout"
+          - "'--' ~ it_vm_name in graph.stdout"
+          - it_vm_id in host_out.stdout
+
+    - name: Check mode on shutdown reports a change and changes nothing
+      cloudafrica.cloud.vm_action:
+        id: "{{ it_vm_id }}"
+        action: shutdown
+      check_mode: true
+      register: shutdown_check
+
+    - name: Read the VM after the check-mode run
+      cloudafrica.cloud.vm_info:
+        id: "{{ it_vm_id }}"
+      register: after_check
+
+    - name: Check the check-mode run changed nothing
+      ansible.builtin.assert:
+        that:
+          - shutdown_check is changed
+          - after_check.vms[0].status == 'running'
+
+    - name: Shut the VM down
+      cloudafrica.cloud.vm_action:
+        id: "{{ it_vm_id }}"
+        action: shutdown
+      register: shutdown
+
+    - name: Shut it down again
+      cloudafrica.cloud.vm_action:
+        id: "{{ it_vm_id }}"
+        action: shutdown
+      register: shutdown_again
+
+    - name: Check shutdown and its second run
+      ansible.builtin.assert:
+        that:
+          - shutdown is changed
+          - shutdown.vm.status == 'stopped'
+          - shutdown_again is not changed
+
+    - name: Reboot a stopped VM
+      cloudafrica.cloud.vm_action:
+        name: "{{ it_vm_name }}"
+        action: reboot
+      register: reboot_stopped
+      ignore_errors: true
+
+    - name: Check reboot of a stopped VM fails
+      ansible.builtin.assert:
+        that: reboot_stopped is failed
+
+    - name: Start the VM
+      cloudafrica.cloud.vm_action:
+        name: "{{ it_vm_name }}"
+        action: start
+      register: start
+
+    - name: Start it again
+      cloudafrica.cloud.vm_action:
+        name: "{{ it_vm_name }}"
+        action: start
+      register: start_again
+
+    - name: Check start and its second run
+      ansible.builtin.assert:
+        that:
+          - start is changed
+          - start.vm.status == 'running'
+          - start_again is not changed
+
+    - name: Reboot the VM
+      cloudafrica.cloud.vm_action:
+        id: "{{ it_vm_id }}"
+        action: reboot
+      register: reboot
+
+    - name: Back the VM up
+      cloudafrica.cloud.vm_action:
+        id: "{{ it_vm_id }}"
+        action: backup
+      register: backup
+
+    - name: Check reboot and backup
+      ansible.builtin.assert:
+        that:
+          - reboot is changed
+          - reboot.vm.status == 'running'
+          - backup is changed
+          - backup.operation.id | length > 0
+  always:
+    - name: Report the VM, which is not deleted here
+      ansible.builtin.debug:
+        msg: >-
+          Test VM {{ it_vm_name }} (id {{ it_vm_id | default('unknown') }}) is left on staging.
+          Delete it with a token that holds protected:compute.
