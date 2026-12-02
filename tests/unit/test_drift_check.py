@@ -79,6 +79,7 @@ def inline(schema):
 
 
 GONE = {"$ref": "#/components/schemas/Gone"}
+ALLOF_GO = inline({"allOf": [{"$ref": "#/components/schemas/Go"}]})
 
 
 def go(**extra):
@@ -90,10 +91,11 @@ def go(**extra):
     [
         (JSON_BODY, (), go(body=[])),
         (JSON_BODY, ("mode",), go(body=["mode"])),
+        (ALLOF_GO, ("mode",), go(body=["mode"])),
         (OPTIONAL_BODY, (), go()),
         (None, (), go()),
     ],
-    ids=["required body sent", "required field sent", "optional body not sent", "no body either side"],
+    ids=["required body sent", "required field sent", "required field sent through allOf", "optional body not sent", "no body either side"],
 )
 def test_a_matching_request_body_passes(tmp_path, request_body, required, table):
     assert run(tmp_path, table, body_spec(request_body, required)) == 0
@@ -106,6 +108,7 @@ def test_a_matching_request_body_passes(tmp_path, request_body, required, table)
         (None, (), go(body=[]), "takes no JSON request body"),
         ({"required": True, "content": {"text/plain": {}}}, (), go(body=[]), "takes no JSON request body"),
         (JSON_BODY, ("mode",), go(body=[]), "requires body field mode"),
+        (ALLOF_GO, ("mode",), go(body=[]), "requires body field mode"),
         (JSON_BODY, (), go(body=["gone"]), "body field gone is not in the request schema"),
         ({"$ref": "#/components/requestBodies/Go"}, (), go(), "cannot read"),
         (inline(GONE), (), go(body=[]), "Gone is not in the spec"),
@@ -114,7 +117,8 @@ def test_a_matching_request_body_passes(tmp_path, request_body, required, table)
         (inline({"anyOf": [{"required": ["mode"]}]}), (), go(body=[]), "anyOf is not followed"),
     ],
     ids=[
-        "body not sent", "body not taken", "not json", "required field not sent", "unknown field", "ref body",
+        "body not sent", "body not taken", "not json", "required field not sent",
+        "required field through allOf not sent", "unknown field", "ref body",
         "missing schema", "missing schema in allOf", "oneOf", "anyOf",
     ],
 )

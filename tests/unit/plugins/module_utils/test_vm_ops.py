@@ -194,6 +194,7 @@ def test_a_conflict_with_no_body_names_the_action_and_the_status_read(api, make_
     with pytest.raises(ModuleFailure) as exc:
         run_vm_action(make_client(), params("shutdown"), check_mode=False)
     assert str(exc.value) == "shutdown of web-1 (status: starting) was refused: HTTP 409"
+    assert exc.value.result == {"error_type": "", "status": 409}
 
 
 @pytest.mark.parametrize("action", ["backup", "reboot"])
@@ -204,6 +205,7 @@ def test_a_conflict_passes_the_apis_reason_through(api, make_client, action):
     with pytest.raises(ModuleFailure) as exc:
         run_vm_action(make_client(), params(action), check_mode=False)
     assert str(exc.value) == "%s of web-1 (status: running) was refused: HTTP 409 conflict: Conflict: %s" % (action, detail)
+    assert exc.value.result == {"error_type": "conflict", "status": 409}
 
 
 def test_a_backup_throttle_fails_with_the_apis_detail(api, make_client):
