@@ -6,7 +6,7 @@ authors:
   - CloudAfrica
 description: Inventory and VM modules for the CloudAfrica public API.
 license:
-  - Apache-2.0
+  - GPL-3.0-or-later
 tags:
   - cloud
   - infrastructure

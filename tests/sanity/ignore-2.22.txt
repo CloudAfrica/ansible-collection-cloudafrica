@@ -1,3 +1,0 @@
-plugins/inventory/inventory.py validate-modules:missing-gplv3-license
-plugins/modules/vm_action.py validate-modules:missing-gplv3-license
-plugins/modules/vm_info.py validate-modules:missing-gplv3-license

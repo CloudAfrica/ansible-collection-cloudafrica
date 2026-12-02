@@ -1,5 +1,6 @@
 # Copyright (c) CloudAfrica
-# SPDX-License-Identifier: Apache-2.0
+# GNU General Public License v3.0+ (see COPYING or https://www.gnu.org/licenses/gpl-3.0.txt)
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Check the API calls the collection makes against the pinned openapi.json.
 
 Reads the API_USES table in plugins/module_utils/client.py and fails when an

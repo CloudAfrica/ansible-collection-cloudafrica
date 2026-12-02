@@ -36,4 +36,4 @@ client makes (the `API_USES` table in `plugins/module_utils/client.py`) against 
 
 ## Licence
 
-Apache-2.0.
+GPL-3.0-or-later. See `COPYING`.
