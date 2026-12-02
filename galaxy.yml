@@ -21,6 +21,7 @@ build_ignore:
   - tools
   - openapi.json
   - openapi.source
+  - docs
   - tests/integration/integration_config.yml
   - tests/integration/inventory
   - '*.tar.gz'

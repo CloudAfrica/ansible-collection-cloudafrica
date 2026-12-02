@@ -12,6 +12,13 @@
     - cloudafrica_it_vpc_id
     - cloudafrica_it_ssh_key_id
 
+# A newline in the token makes the HTTP error quote it, and the checks below print errors.
+- name: Check the token has no whitespace
+  ansible.builtin.assert:
+    that: cloudafrica_it_token is not search('\\s')
+    fail_msg: "cloudafrica_it_token contains whitespace."
+    quiet: true
+
 - name: Set the test facts
   ansible.builtin.set_fact:
     it_endpoint: "{{ cloudafrica_it_endpoint | regex_replace('/+$', '') }}"
