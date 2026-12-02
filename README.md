@@ -18,7 +18,10 @@ override the default `https://api.cloudafrica.net`, without `/v1`. An `http` end
 a loopback address.
 
 Scopes: `read:compute` for the inventory and `vm_info`; `write:compute` for `start`, `shutdown`, `force_stop` and
-`reboot`; `write:backup` for `backup`.
+`reboot`; `write:backup` for `backup`. `vm_action` also needs `read:compute`, to read the VM first.
+
+Level: a service-account token also needs one. `Viewer` is enough for the inventory and `vm_info`. `vm_action` needs
+`Operator`. A token with no level reaches nothing.
 
 ## Development
 

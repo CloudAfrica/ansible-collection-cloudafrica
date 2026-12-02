@@ -174,6 +174,20 @@ def test_no_retry_on_any_other_status(api, make_client, reply):
     assert client.sleeps == []
 
 
+def test_backup_sends_an_empty_json_body(api, make_client):
+    api.on("POST", "/v1/vms/vm-1/actions/backup", accepted())
+    make_client().vm_action("vm-1", "backup")
+    sent = api.seen("POST")[0]
+    assert sent["headers"]["content-type"] == "application/json"
+    assert json.loads(sent["body"]) == {}
+
+
+def test_an_action_without_a_request_body_sends_none(api, make_client):
+    api.on("POST", START, accepted())
+    make_client().vm_action("vm-1", "start")
+    assert api.seen("POST")[0]["body"] == b""
+
+
 def test_action_throttled_is_not_retried_and_keeps_its_detail(api, make_client):
     client = make_client()
     detail = "A backup of this VM was started too recently. Try again in 42 seconds."

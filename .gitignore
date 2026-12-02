@@ -4,3 +4,5 @@ __pycache__/
 tests/output/
 .venv/
 .pytest_cache/
+tests/integration/integration_config.yml
+tests/integration/inventory

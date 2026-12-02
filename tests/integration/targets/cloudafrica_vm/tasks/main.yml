@@ -1,24 +1,27 @@
-# Manual run against staging. See tests/integration/README.md.
 - name: Check the staging inputs are set
   ansible.builtin.assert:
     that:
-      - lookup('env', item) | length > 0
+      - lookup('ansible.builtin.vars', item, default='') | string | length > 0
     fail_msg: "{{ item }} is not set. See tests/integration/README.md."
     quiet: true
   loop:
-    - CLOUDAFRICA_TOKEN
-    - CLOUDAFRICA_ENDPOINT
-    - CLOUDAFRICA_TEST_OS_IMAGE_ID
-    - CLOUDAFRICA_TEST_DATACENTER
-    - CLOUDAFRICA_TEST_VPC_ID
+    - cloudafrica_it_endpoint
+    - cloudafrica_it_token
+    - cloudafrica_it_os_image_id
+    - cloudafrica_it_datacenter
+    - cloudafrica_it_vpc_id
+    - cloudafrica_it_ssh_key_id
 
 - name: Set the test facts
   ansible.builtin.set_fact:
-    it_endpoint: "{{ lookup('env', 'CLOUDAFRICA_ENDPOINT') | regex_replace('/+$', '') }}"
+    it_endpoint: "{{ cloudafrica_it_endpoint | regex_replace('/+$', '') }}"
     it_vm_name: "ansible-it-{{ 99999999 | random }}"
     it_inventory: "{{ output_dir }}/cloudafrica.yml"
 
 - name: Run the test and always report the VM it made
+  environment:
+    CLOUDAFRICA_TOKEN: "{{ cloudafrica_it_token }}"
+    CLOUDAFRICA_ENDPOINT: "{{ it_endpoint }}"
   block:
     - name: Create a VM through the API
       ansible.builtin.uri:
@@ -26,17 +29,19 @@
         method: POST
         status_code: 202
         headers:
-          Authorization: "Bearer {{ lookup('env', 'CLOUDAFRICA_TOKEN') }}"
+          Authorization: "Bearer {{ cloudafrica_it_token }}"
           Idempotency-Key: "{{ it_vm_name }}"
         body_format: json
         body:
           name: "{{ it_vm_name }}"
-          osImageId: "{{ lookup('env', 'CLOUDAFRICA_TEST_OS_IMAGE_ID') }}"
-          datacenterSlug: "{{ lookup('env', 'CLOUDAFRICA_TEST_DATACENTER') }}"
-          vpcResourceId: "{{ lookup('env', 'CLOUDAFRICA_TEST_VPC_ID') }}"
+          osImageId: "{{ cloudafrica_it_os_image_id }}"
+          datacenterSlug: "{{ cloudafrica_it_datacenter }}"
+          vpcResourceId: "{{ cloudafrica_it_vpc_id }}"
           vcpu: 2
           ramMib: 2048
-          bootDiskGib: 20
+          bootDiskGib: 50
+          sshKeyIds:
+            - "{{ cloudafrica_it_ssh_key_id }}"
           termsAccepted: true
       register: it_create
       no_log: true
@@ -45,7 +50,7 @@
       ansible.builtin.uri:
         url: "{{ it_create.location }}"
         headers:
-          Authorization: "Bearer {{ lookup('env', 'CLOUDAFRICA_TOKEN') }}"
+          Authorization: "Bearer {{ cloudafrica_it_token }}"
       register: it_op
       until: (it_op.json.state | default('pending')) in ['complete', 'failed', 'cancelled']
       retries: 90
@@ -79,17 +84,11 @@
 
     - name: Show the inventory graph
       ansible.builtin.command: ansible-inventory -i {{ it_inventory | quote }} --graph
-      environment:
-        CLOUDAFRICA_TOKEN: "{{ lookup('env', 'CLOUDAFRICA_TOKEN') }}"
-        CLOUDAFRICA_ENDPOINT: "{{ it_endpoint }}"
       register: graph
       changed_when: false
 
     - name: Show the VM's host vars
       ansible.builtin.command: ansible-inventory -i {{ it_inventory | quote }} --host {{ it_vm_name | quote }}
-      environment:
-        CLOUDAFRICA_TOKEN: "{{ lookup('env', 'CLOUDAFRICA_TOKEN') }}"
-        CLOUDAFRICA_ENDPOINT: "{{ it_endpoint }}"
       register: host_out
       changed_when: false
 
