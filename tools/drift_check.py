@@ -4,7 +4,9 @@
 """Check the API calls the collection makes against the pinned openapi.json.
 
 Reads the API_USES table in plugins/module_utils/client.py and fails when an
-operation, a query parameter or a response field it names is not in the spec.
+operation, a query parameter, a request body field or a response field it names
+is not in the spec, or when a request body or body field the spec requires is
+not in the table.
 """
 
 from __future__ import annotations
@@ -26,17 +28,52 @@ def load_table(client_py):
     raise SystemExit("drift_check: no API_USES table in %s" % client_py)
 
 
-def schema_properties(schemas, name, seen=()):
-    schema = schemas.get(name)
-    if schema is None:
-        return None
+def schema_shape(schemas, schema, unread, seen=()):
+    """The properties and the required names of a schema, following $ref and allOf.
+
+    What it cannot follow is appended to ``unread``.
+    """
+    ref = schema.get("$ref", "")
+    if ref:
+        target = schemas.get(ref.rsplit("/", 1)[-1])
+        if target is None:
+            unread.append("%s is not in the spec" % ref)
+        if target is None or ref in seen:
+            return {}, set()
+        return schema_shape(schemas, target, unread, seen + (ref,))
+    unread.extend("%s is not followed" % key for key in ("oneOf", "anyOf") if key in schema)
     props = dict(schema.get("properties") or {})
+    required = set(schema.get("required") or [])
     for part in schema.get("allOf") or []:
-        ref = part.get("$ref", "")
-        if ref.startswith("#/components/schemas/") and ref not in seen:
-            props.update(schema_properties(schemas, ref.rsplit("/", 1)[-1], seen + (ref,)) or {})
-        props.update(part.get("properties") or {})
-    return props
+        part_props, part_required = schema_shape(schemas, part, unread, seen)
+        props.update(part_props)
+        required |= part_required
+    return props, required
+
+
+def schema_properties(schemas, name):
+    schema = schemas.get(name)
+    return None if schema is None else schema_shape(schemas, schema, [])[0]
+
+
+def check_body(use, entry, operation, schemas):
+    """``body`` in an entry lists the fields of the JSON body the call sends; no ``body`` means none is sent."""
+    where = "%s %s" % (entry["method"], entry["path"])
+    request = operation.get("requestBody") or {}
+    if "$ref" in request:
+        return ["%s: the requestBody of %s is a $ref, which drift_check cannot read" % (use, where)]
+    if "body" not in entry:
+        return ["%s: %s requires a request body and the entry declares none" % (use, where)] if request.get("required") else []
+    media = (request.get("content") or {}).get("application/json")
+    if media is None:
+        return ["%s: %s takes no JSON request body and the entry declares one" % (use, where)]
+    unread = []
+    props, required = schema_shape(schemas, media.get("schema") or {}, unread)
+    if unread:
+        return ["%s: drift_check cannot read the request schema of %s: %s" % (use, where, ", ".join(unread))]
+    problems = ["%s: body field %s is not in the request schema of %s" % (use, f, where) for f in entry["body"] if f not in props]
+    problems += ["%s: %s requires body field %s and the entry does not send it" % (use, where, f) for f in sorted(required - set(entry["body"]))]
+    return problems
 
 
 def check(table, spec):
@@ -55,6 +92,7 @@ def check(table, spec):
         for name in entry.get("query", []):
             if name not in declared:
                 problems.append("%s: query parameter %s is not declared by %s %s" % (use, name, entry["method"], entry["path"]))
+        problems += check_body(use, entry, operation, schemas)
         for schema_name, fields in entry.get("reads", {}).items():
             props = schema_properties(schemas, schema_name)
             if props is None:

@@ -101,7 +101,7 @@ def run_vm_action(client, params, check_mode):
         accepted = client.vm_action(vm["id"], action, params.get("shutdown_timeout"))
     except CloudAfricaError as exc:
         if exc.status == 409 and exc.type not in ("resource-not-ready", "idempotency-in-progress"):
-            raise ModuleFailure("%s is %s; %s is not allowed now" % (label, status or "in an unknown state", action)) from exc
+            raise ModuleFailure("%s of %s (status: %s) was refused: %s" % (action, label, status or "unknown", exc)) from exc
         raise
 
     operation_id = accepted.get("operationId")

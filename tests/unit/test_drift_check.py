@@ -61,3 +61,63 @@ def test_each_kind_of_drift_fails(tmp_path, mutate):
 
 def test_a_missing_source_record_fails(tmp_path):
     assert run(tmp_path, GOOD, source="  \n") == 1
+
+
+def body_spec(request_body, required=()):
+    return {
+        "paths": {"/v1/go": {"post": {} if request_body is None else {"requestBody": request_body}}},
+        "components": {"schemas": {"Go": {"properties": {"mode": {}, "notes": {}}, "required": list(required)}}},
+    }
+
+
+JSON_BODY = {"required": True, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Go"}}}}
+OPTIONAL_BODY = dict(JSON_BODY, required=False)
+
+
+def inline(schema):
+    return {"required": True, "content": {"application/json": {"schema": schema}}}
+
+
+GONE = {"$ref": "#/components/schemas/Gone"}
+
+
+def go(**extra):
+    return {"go": dict({"method": "POST", "path": "/v1/go"}, **extra)}
+
+
+@pytest.mark.parametrize(
+    "request_body, required, table",
+    [
+        (JSON_BODY, (), go(body=[])),
+        (JSON_BODY, ("mode",), go(body=["mode"])),
+        (OPTIONAL_BODY, (), go()),
+        (None, (), go()),
+    ],
+    ids=["required body sent", "required field sent", "optional body not sent", "no body either side"],
+)
+def test_a_matching_request_body_passes(tmp_path, request_body, required, table):
+    assert run(tmp_path, table, body_spec(request_body, required)) == 0
+
+
+@pytest.mark.parametrize(
+    "request_body, required, table, message",
+    [
+        (JSON_BODY, (), go(), "requires a request body"),
+        (None, (), go(body=[]), "takes no JSON request body"),
+        ({"required": True, "content": {"text/plain": {}}}, (), go(body=[]), "takes no JSON request body"),
+        (JSON_BODY, ("mode",), go(body=[]), "requires body field mode"),
+        (JSON_BODY, (), go(body=["gone"]), "body field gone is not in the request schema"),
+        ({"$ref": "#/components/requestBodies/Go"}, (), go(), "cannot read"),
+        (inline(GONE), (), go(body=[]), "Gone is not in the spec"),
+        (inline({"allOf": [GONE]}), (), go(body=[]), "Gone is not in the spec"),
+        (inline({"oneOf": [{"required": ["mode"]}]}), (), go(body=[]), "oneOf is not followed"),
+        (inline({"anyOf": [{"required": ["mode"]}]}), (), go(body=[]), "anyOf is not followed"),
+    ],
+    ids=[
+        "body not sent", "body not taken", "not json", "required field not sent", "unknown field", "ref body",
+        "missing schema", "missing schema in allOf", "oneOf", "anyOf",
+    ],
+)
+def test_request_body_drift_fails(tmp_path, capsys, request_body, required, table, message):
+    assert run(tmp_path, table, body_spec(request_body, required)) == 1
+    assert message in capsys.readouterr().err
