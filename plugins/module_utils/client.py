@@ -36,7 +36,8 @@ PAGE_LIMIT = 200
 MAX_BODY = 16 * 1024 * 1024
 
 # Everything the collection calls or reads. tools/drift_check.py checks this table
-# against the pinned openapi.json, so keep it a plain literal.
+# against the pinned openapi.json, so keep it a plain literal. ``body`` lists the
+# fields of a call's JSON body; a call without ``body`` sends none.
 API_USES = {
     "list_vms": {
         "method": "GET",
@@ -59,7 +60,7 @@ API_USES = {
     "shutdown": {"method": "POST", "path": "/v1/vms/{id}/actions/shutdown", "query": ["timeout"], "reads": {}},
     "force_stop": {"method": "POST", "path": "/v1/vms/{id}/actions/force-stop", "query": [], "reads": {}},
     "reboot": {"method": "POST", "path": "/v1/vms/{id}/actions/reboot", "query": [], "reads": {}},
-    "backup": {"method": "POST", "path": "/v1/vms/{id}/actions/backup", "query": [], "reads": {}},
+    "backup": {"method": "POST", "path": "/v1/vms/{id}/actions/backup", "query": [], "body": [], "reads": {}},
     "get_operation": {
         "method": "GET",
         "path": "/v1/operations/{id}",
@@ -203,8 +204,8 @@ class CloudAfricaClient:
         if action == "shutdown" and shutdown_timeout is not None:
             query["timeout"] = int(shutdown_timeout)
         path = "/v1/vms/%s/actions/%s" % (quote(vm_id, safe=""), action.replace("_", "-"))
-        # The backup route takes a JSON body, all of it optional, and answers 415 without one.
-        payload = {} if action == "backup" else None
+        # From API_USES, so tools/drift_check.py checks what is sent. The backup route answers 415 without a body.
+        payload = {} if "body" in API_USES[action] else None
         _status, headers, body = self._request("POST", path, query=query, payload=payload)
         return {"operationId": body.get("operationId"), "location": headers.get("Location")}
 

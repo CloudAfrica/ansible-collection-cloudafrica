@@ -8,6 +8,8 @@ import json
 import pytest
 
 from ansible_collections.cloudafrica.cloud.plugins.module_utils.client import (
+    ACTIONS,
+    API_USES,
     CloudAfricaClient,
     CloudAfricaError,
     OperationError,
@@ -182,10 +184,13 @@ def test_backup_sends_an_empty_json_body(api, make_client):
     assert json.loads(sent["body"]) == {}
 
 
-def test_an_action_without_a_request_body_sends_none(api, make_client):
-    api.on("POST", START, accepted())
-    make_client().vm_action("vm-1", "start")
-    assert api.seen("POST")[0]["body"] == b""
+@pytest.mark.parametrize("action", ACTIONS)
+def test_an_action_sends_a_body_only_when_api_uses_declares_one(api, make_client, action):
+    path = "/v1/vms/vm-1/actions/" + action.replace("_", "-")
+    api.on("POST", path, accepted())
+    make_client().vm_action("vm-1", action)
+    sent = api.seen("POST")[0]["body"]
+    assert (sorted(json.loads(sent)) if sent else None) == API_USES[action].get("body")
 
 
 def test_action_throttled_is_not_retried_and_keeps_its_detail(api, make_client):

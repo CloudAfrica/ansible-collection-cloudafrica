@@ -188,12 +188,24 @@ def test_a_transitional_or_unknown_state_is_sent_the_action(api, make_client, st
     assert len(api.seen("POST")) == 1
 
 
-def test_a_state_conflict_gets_a_message_built_from_the_status_read(api, make_client):
+def test_a_conflict_with_no_body_names_the_action_and_the_status_read(api, make_client):
     api.on("GET", VMS, listing(vm(status="starting")))
     api.on("POST", action_path("shutdown"), (409, {}, b""))
     with pytest.raises(ModuleFailure) as exc:
         run_vm_action(make_client(), params("shutdown"), check_mode=False)
-    assert str(exc.value) == "web-1 is starting; shutdown is not allowed now"
+    assert str(exc.value) == "shutdown of web-1 (status: starting) was refused: HTTP 409"
+    assert exc.value.result == {"error_type": "", "status": 409}
+
+
+@pytest.mark.parametrize("action", ["backup", "reboot"])
+def test_a_conflict_passes_the_apis_reason_through(api, make_client, action):
+    detail = "A backup of this VM is already running."
+    api.on("GET", VMS, listing(vm(status="running")))
+    api.on("POST", action_path(action), problem("conflict", 409, detail, title="Conflict"))
+    with pytest.raises(ModuleFailure) as exc:
+        run_vm_action(make_client(), params(action), check_mode=False)
+    assert str(exc.value) == "%s of web-1 (status: running) was refused: HTTP 409 conflict: Conflict: %s" % (action, detail)
+    assert exc.value.result == {"error_type": "conflict", "status": 409}
 
 
 def test_a_backup_throttle_fails_with_the_apis_detail(api, make_client):

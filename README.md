@@ -35,7 +35,7 @@ python tools/drift_check.py
 ```
 
 `openapi.json` is pinned; `openapi.source` records where it came from. `tools/drift_check.py` checks every call the
-client makes (the `API_USES` table in `plugins/module_utils/client.py`) against it.
+client makes, request bodies included (the `API_USES` table in `plugins/module_utils/client.py`), against it.
 
 ## Licence
 
