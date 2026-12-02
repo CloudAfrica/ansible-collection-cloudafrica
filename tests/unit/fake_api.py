@@ -37,8 +37,7 @@ class FakeApi:
             def _serve(self):
                 parts = urlsplit(self.path)
                 length = int(self.headers.get("Content-Length") or 0)
-                if length:
-                    self.rfile.read(length)
+                sent = self.rfile.read(length) if length else b""
                 with api._lock:
                     api.requests.append(
                         {
@@ -46,6 +45,7 @@ class FakeApi:
                             "path": parts.path,
                             "query": {k: v[0] for k, v in parse_qs(parts.query).items()},
                             "headers": {k.lower(): v for k, v in self.headers.items()},
+                            "body": sent,
                         }
                     )
                     queue = api._script.get((self.command, parts.path))

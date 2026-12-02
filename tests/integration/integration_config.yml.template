@@ -1,0 +1,7 @@
+# Copy to integration_config.yml and fill in. See README.md.
+cloudafrica_it_endpoint: ""   # the API base URL to test against
+cloudafrica_it_token: ""      # level admin, with read:compute, write:compute and write:backup
+cloudafrica_it_os_image_id: ""  # an osImageId for an image that takes SSH keys (not Windows)
+cloudafrica_it_datacenter: ""   # a datacenter slug
+cloudafrica_it_vpc_id: ""       # a VPC id in the test account
+cloudafrica_it_ssh_key_id: ""   # an SSH key id in the test account; required

@@ -11,6 +11,7 @@ version_added: 0.1.0
 description:
   - Runs one action on one VM and, by default, waits for the operation to finish.
   - C(start), C(shutdown), C(force_stop) and C(reboot) need the C(write:compute) scope. C(backup) needs C(write:backup).
+    Every action also needs C(read:compute), to read the VM first.
   - C(start) on a running VM, and C(shutdown) or C(force_stop) on a stopped VM, change nothing.
   - C(reboot) on a stopped VM fails, also in check mode. Use C(start).
   - C(backup) is refused while the account's minimum interval between ad-hoc backups has not passed. The task fails

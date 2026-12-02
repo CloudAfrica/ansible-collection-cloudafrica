@@ -203,7 +203,9 @@ class CloudAfricaClient:
         if action == "shutdown" and shutdown_timeout is not None:
             query["timeout"] = int(shutdown_timeout)
         path = "/v1/vms/%s/actions/%s" % (quote(vm_id, safe=""), action.replace("_", "-"))
-        _status, headers, body = self._request("POST", path, query=query)
+        # The backup route takes a JSON body, all of it optional, and answers 415 without one.
+        payload = {} if action == "backup" else None
+        _status, headers, body = self._request("POST", path, query=query, payload=payload)
         return {"operationId": body.get("operationId"), "location": headers.get("Location")}
 
     def get_operation(self, location):
@@ -249,7 +251,7 @@ class CloudAfricaClient:
             raise CloudAfricaError(0, "invalid-location", "the API returned an unusable operation Location")
         return self.endpoint + text
 
-    def _request(self, method, path, query=None, absolute=False):
+    def _request(self, method, path, query=None, absolute=False, payload=None):
         url = path if absolute else self.endpoint + path
         if query:
             url += ("&" if "?" in url else "?") + urlencode(query)
@@ -257,7 +259,7 @@ class CloudAfricaClient:
         attempt = 0
         not_ready = 0
         while True:
-            status, headers, raw = self._send(method, url, key)
+            status, headers, raw = self._send(method, url, key, payload)
             problem = self._problem(raw) if status >= 400 else None
             wait, kind = self._retry_delay(status, headers, problem, attempt)
             if kind == "transient":
@@ -272,7 +274,7 @@ class CloudAfricaClient:
                 return self._finish(status, headers, raw, problem)
             self._sleep(wait)
 
-    def _send(self, method, url, key):
+    def _send(self, method, url, key, payload):
         request_headers = {
             "Authorization": "Bearer " + self._token,
             "Accept": "application/json",
@@ -280,11 +282,16 @@ class CloudAfricaClient:
         }
         if key:
             request_headers["Idempotency-Key"] = key
+        data = None
+        if payload is not None:
+            request_headers["Content-Type"] = "application/json"
+            data = json.dumps(payload).encode("utf-8")
         try:
             resp = self._opener(
                 url,
                 method=method,
                 headers=request_headers,
+                data=data,
                 timeout=self._timeout,
                 validate_certs=self._validate_certs,
                 follow_redirects="none",

@@ -1,24 +1,39 @@
-# Manual run against staging. See tests/integration/README.md.
 - name: Check the staging inputs are set
   ansible.builtin.assert:
     that:
-      - lookup('env', item) | length > 0
+      - lookup('ansible.builtin.vars', item, default='') | default('', true) | string | trim | length > 0
     fail_msg: "{{ item }} is not set. See tests/integration/README.md."
     quiet: true
   loop:
-    - CLOUDAFRICA_TOKEN
-    - CLOUDAFRICA_ENDPOINT
-    - CLOUDAFRICA_TEST_OS_IMAGE_ID
-    - CLOUDAFRICA_TEST_DATACENTER
-    - CLOUDAFRICA_TEST_VPC_ID
+    - cloudafrica_it_endpoint
+    - cloudafrica_it_token
+    - cloudafrica_it_os_image_id
+    - cloudafrica_it_datacenter
+    - cloudafrica_it_vpc_id
+    - cloudafrica_it_ssh_key_id
+
+# A newline in the token makes the HTTP error quote it, and the checks below print errors.
+- name: Check the token has no whitespace
+  ansible.builtin.assert:
+    that: cloudafrica_it_token is not search('\\s')
+    fail_msg: "cloudafrica_it_token contains whitespace."
+    quiet: true
 
 - name: Set the test facts
   ansible.builtin.set_fact:
-    it_endpoint: "{{ lookup('env', 'CLOUDAFRICA_ENDPOINT') | regex_replace('/+$', '') }}"
+    it_endpoint: "{{ cloudafrica_it_endpoint | regex_replace('/+$', '') }}"
     it_vm_name: "ansible-it-{{ 99999999 | random }}"
     it_inventory: "{{ output_dir }}/cloudafrica.yml"
 
 - name: Run the test and always report the VM it made
+  # Not environment: -vvv prints a task's environment, token included.
+  module_defaults:
+    cloudafrica.cloud.vm_info:
+      endpoint: "{{ it_endpoint }}"
+      token: "{{ cloudafrica_it_token }}"
+    cloudafrica.cloud.vm_action:
+      endpoint: "{{ it_endpoint }}"
+      token: "{{ cloudafrica_it_token }}"
   block:
     - name: Create a VM through the API
       ansible.builtin.uri:
@@ -26,40 +41,57 @@
         method: POST
         status_code: 202
         headers:
-          Authorization: "Bearer {{ lookup('env', 'CLOUDAFRICA_TOKEN') }}"
+          Authorization: "Bearer {{ cloudafrica_it_token }}"
           Idempotency-Key: "{{ it_vm_name }}"
         body_format: json
         body:
           name: "{{ it_vm_name }}"
-          osImageId: "{{ lookup('env', 'CLOUDAFRICA_TEST_OS_IMAGE_ID') }}"
-          datacenterSlug: "{{ lookup('env', 'CLOUDAFRICA_TEST_DATACENTER') }}"
-          vpcResourceId: "{{ lookup('env', 'CLOUDAFRICA_TEST_VPC_ID') }}"
+          osImageId: "{{ cloudafrica_it_os_image_id }}"
+          datacenterSlug: "{{ cloudafrica_it_datacenter }}"
+          vpcResourceId: "{{ cloudafrica_it_vpc_id }}"
           vcpu: 2
           ramMib: 2048
-          bootDiskGib: 20
+          bootDiskGib: 50
+          sshKeyIds:
+            - "{{ cloudafrica_it_ssh_key_id }}"
           termsAccepted: true
       register: it_create
+      failed_when: false
       no_log: true
+
+    - name: Check the API accepted the create
+      ansible.builtin.assert:
+        that: it_create.status == 202
+        fail_msg: "The create answered {{ it_create.status }}: {{ it_create.json | default(it_create.msg) }}"
+        quiet: true
 
     - name: Wait for the VM to be created
       ansible.builtin.uri:
         url: "{{ it_create.location }}"
         headers:
-          Authorization: "Bearer {{ lookup('env', 'CLOUDAFRICA_TOKEN') }}"
+          Authorization: "Bearer {{ cloudafrica_it_token }}"
       register: it_op
-      until: (it_op.json.state | default('pending')) in ['complete', 'failed', 'cancelled']
+      until: >-
+        it_op.status in [401, 403, 404]
+        or (it_op.json.state | default('pending')) in ['complete', 'failed', 'cancelled']
       retries: 90
       delay: 10
+      ignore_errors: true
       no_log: true
 
     - name: Check the create finished
       ansible.builtin.assert:
-        that: it_op.json.state == 'complete'
+        that: (it_op.json.state | default('')) == 'complete'
+        fail_msg: "The create did not finish. HTTP {{ it_op.status }}: {{ it_op.json | default(it_op.msg) }}"
 
-    - name: Find the VM by name
+    # The create operation can complete while the VM still reads as stopped.
+    - name: Find the VM by name and wait for it to run
       cloudafrica.cloud.vm_info:
         name: "{{ it_vm_name }}"
       register: found
+      until: (found.vms | default([]) | map(attribute='status') | list) == ['running']
+      retries: 30
+      delay: 10
 
     - name: Check vm_info found exactly it
       ansible.builtin.assert:
@@ -75,21 +107,18 @@
         content: |
           plugin: cloudafrica.cloud.inventory
           hostname: name
+          endpoint: {{ it_endpoint | to_json }}
+          token: {{ cloudafrica_it_token | to_json }}
         mode: "0600"
+      no_log: true
 
     - name: Show the inventory graph
       ansible.builtin.command: ansible-inventory -i {{ it_inventory | quote }} --graph
-      environment:
-        CLOUDAFRICA_TOKEN: "{{ lookup('env', 'CLOUDAFRICA_TOKEN') }}"
-        CLOUDAFRICA_ENDPOINT: "{{ it_endpoint }}"
       register: graph
       changed_when: false
 
     - name: Show the VM's host vars
       ansible.builtin.command: ansible-inventory -i {{ it_inventory | quote }} --host {{ it_vm_name | quote }}
-      environment:
-        CLOUDAFRICA_TOKEN: "{{ lookup('env', 'CLOUDAFRICA_TOKEN') }}"
-        CLOUDAFRICA_ENDPOINT: "{{ it_endpoint }}"
       register: host_out
       changed_when: false
 
@@ -146,7 +175,9 @@
 
     - name: Check reboot of a stopped VM fails
       ansible.builtin.assert:
-        that: reboot_stopped is failed
+        that:
+          - reboot_stopped is failed
+          - "'is stopped; use action=start' in reboot_stopped.msg"
 
     - name: Start the VM
       cloudafrica.cloud.vm_action:
@@ -187,6 +218,11 @@
           - backup is changed
           - backup.operation.id | length > 0
   always:
+    - name: Remove the inventory source, which holds the token
+      ansible.builtin.file:
+        path: "{{ it_inventory }}"
+        state: absent
+
     - name: Report the VM, which is not deleted here
       ansible.builtin.debug:
         msg: >-

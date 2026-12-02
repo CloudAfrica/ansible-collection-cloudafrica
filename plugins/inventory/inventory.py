@@ -8,7 +8,8 @@ name: inventory
 short_description: CloudAfrica virtual machines as inventory
 version_added: 0.1.0
 description:
-  - Builds hosts and groups from the VMs the token can see, using C(GET /v1/vms). Needs the C(read:compute) scope.
+  - Builds hosts and groups from the VMs the token can see, using C(GET /v1/vms). Needs the C(read:compute) scope
+    and, on a service-account token, at least the C(Viewer) level.
   - The API pages the list by cursor, so a VM created or deleted while the plugin reads it can be seen twice or
     skipped. The plugin keeps the first sighting of each id. A skipped VM appears on the next run.
   - Host names come from O(hostname). If several VMs share a name, the one created first keeps it and each later one
