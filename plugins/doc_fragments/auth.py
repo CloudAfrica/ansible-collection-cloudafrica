@@ -21,4 +21,5 @@ options:
     default: https://api.cloudafrica.net
 notes:
   - Create a token in the Developer section of the customer portal. Never commit it.
+  - A service-account token also needs a level, C(Viewer) to read or C(Operator) for M(cloudafrica.cloud.vm_action).
 """
