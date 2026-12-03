@@ -10,6 +10,37 @@ Ansible collection for the [CloudAfrica](https://cloudafrica.net) public API.
 
 Requires `ansible-core` 2.20 or newer. The collection has no Python dependencies beyond ansible-core.
 
+## Install
+
+```sh
+ansible-galaxy collection install cloudafrica.cloud
+```
+
+Or list it in `requirements.yml`:
+
+```yaml
+collections:
+  - name: cloudafrica.cloud
+    version: ">=0.1.0"
+```
+
+## Quick start
+
+Save this as `cloudafrica.yml`. The plugin only reads files whose name ends in `cloudafrica.yml` or `cloudafrica.yaml`.
+
+```yaml
+plugin: cloudafrica.cloud.inventory
+```
+
+```sh
+export CLOUDAFRICA_TOKEN=cak_...
+ansible-inventory -i cloudafrica.yml --graph
+ansible localhost -m cloudafrica.cloud.vm_info
+ansible localhost -m cloudafrica.cloud.vm_action -a "name=web-1 action=start"
+```
+
+See *Authentication* below for the token's scopes and level.
+
 ## Authentication
 
 Create a service-account token (`cak_…`) in the Developer section of the customer portal. The plugins read it from
