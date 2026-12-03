@@ -439,3 +439,26 @@ def test_the_token_is_in_no_exception_message_or_body(api, make_client):
         assert TOKEN not in str(exc)
         assert TOKEN not in repr(exc)
         assert TOKEN not in json.dumps(exc.body, default=str) or exc.status == 500
+
+
+def test_list_vms_sends_each_tag_as_a_repeated_filter_on_every_page(api, make_client):
+    client = make_client()
+    api.on("GET", VMS, ok({"data": [], "nextCursor": "c2"}), ok({"data": []}))
+    client.list_vms(tags=["env=prod", "pci"])
+    first, second = api.seen("GET", VMS)
+    assert first["query_all"]["tag"] == ["env=prod", "pci"]
+    assert second["query_all"]["tag"] == ["env=prod", "pci"] and second["query_all"]["cursor"] == ["c2"]
+
+
+def test_list_vms_without_tags_sends_no_tag_filter(api, make_client):
+    client = make_client()
+    api.on("GET", VMS, ok({"data": []}))
+    client.list_vms()
+    assert "tag" not in api.seen("GET", VMS)[0]["query_all"]
+
+
+def test_a_tag_filter_is_url_encoded(api, make_client):
+    client = make_client()
+    api.on("GET", VMS, ok({"data": []}))
+    client.list_vms(tags=["cost centre=R&D"])
+    assert api.seen("GET", VMS)[0]["query_all"]["tag"] == ["cost centre=R&D"]

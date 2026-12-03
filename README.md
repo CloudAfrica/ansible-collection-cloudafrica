@@ -23,6 +23,17 @@ Scopes: `read:compute` for the inventory and `vm_info`; `write:compute` for `sta
 Level: a service-account token also needs one. `Viewer` is enough for the inventory and `vm_info`. `vm_action` needs
 `Operator`. A token with no level reaches nothing.
 
+## Tags
+
+A VM's tags are the host variable `cloudafrica_tags`, a map from key to value. A VM is in the group
+`cloudafrica_tag_<key>` for each tag, and in `cloudafrica_tag_<key>_<value>` for each tag that has a value. To list
+only some VMs, set `tags` in the inventory file. The API applies it. A VM must match every entry.
+
+```yaml
+plugin: cloudafrica.cloud.inventory
+tags: [env=prod, team]   # key=value, or a key alone
+```
+
 ## Development
 
 ```sh

@@ -16,7 +16,10 @@ description:
     is named C(<name>_<id>), with a warning. A VM with no usable address is skipped, shown at C(-vvv).
   - Host variables are the VM fields, snake-cased and prefixed C(cloudafrica_), for example C(cloudafrica_vpc_name).
   - Default groups are C(cloudafrica), C(cloudafrica_dc_<datacenter>), C(cloudafrica_vpc_<vpc name>) and
-    C(cloudafrica_status_<status>).
+    C(cloudafrica_status_<status>). A VM with tags is also in C(cloudafrica_tag_<key>) for each tag, and in
+    C(cloudafrica_tag_<key>_<value>) for each tag that has a value. Group names are made safe for Ansible, so
+    C(cost-centre) becomes C(cost_centre).
+  - The tags are the host variable C(cloudafrica_tags), a map from key to value. The keys keep the spelling you gave them.
 options:
   plugin:
     description: The name of this plugin. Use the full name.
@@ -52,6 +55,13 @@ options:
     type: list
     elements: str
     default: []
+  tags:
+    description:
+      - Keep only VMs that carry all of these tags. Each entry is a tag key, such as C(env), or C(key=value), such as
+        C(env=prod). The API applies the filter. Empty keeps all.
+    type: list
+    elements: str
+    default: []
 extends_documentation_fragment:
   - constructed
   - inventory_cache
@@ -61,10 +71,13 @@ EXAMPLES = r"""
 # cloudafrica.yml
 plugin: cloudafrica.cloud.inventory
 status: [running]
+tags: [env=prod]
 keyed_groups:
   - key: cloudafrica_image
     prefix: image
 """
+
+import hashlib
 
 from ansible.errors import AnsibleError
 from ansible.inventory.group import to_safe_group_name
@@ -91,7 +104,10 @@ class InventoryModule(BaseInventoryPlugin, Constructable, Cacheable):
 
         use_cache = self.get_option("cache") and cache
         update_cache = self.get_option("cache") and not cache
+        filters = self._tag_filters()
         key = self.get_cache_key(path)
+        if filters:
+            key += "_" + hashlib.sha256("\n".join(sorted(filters)).encode("utf-8")).hexdigest()[:12]
         vms = None
         if use_cache:
             try:
@@ -99,23 +115,32 @@ class InventoryModule(BaseInventoryPlugin, Constructable, Cacheable):
             except KeyError:
                 update_cache = True
         if vms is None:
-            vms = self._fetch()
+            vms = self._fetch(filters)
         if update_cache:
             self._cache[key] = vms
 
         self._populate(vms)
 
-    def _fetch(self):
+    def _fetch(self, filters):
         token = self.get_option("token")
         if not token:
             raise AnsibleError("a token is required: set the token option or CLOUDAFRICA_TOKEN")
         try:
             client = CloudAfricaClient(token, endpoint=self.get_option("endpoint"))
-            return client.list_vms()
+            return client.list_vms(tags=filters)
         except ValueError as exc:
             raise AnsibleError(str(exc)) from None
         except CloudAfricaError as exc:
             raise AnsibleError("could not list VMs: %s" % exc) from None
+
+    def _tag_filters(self):
+        filters = []
+        for entry in self.get_option("tags") or []:
+            text = str(entry).strip()
+            if not text:
+                raise AnsibleError("tags: an entry is empty; use a tag key such as env, or key=value such as env=prod")
+            filters.append(text)
+        return filters
 
     def _populate(self, vms):
         field = self.get_option("hostname")
@@ -176,6 +201,10 @@ class InventoryModule(BaseInventoryPlugin, Constructable, Cacheable):
             value = vm.get(field)
             if value:
                 groups.append("cloudafrica_%s_%s" % (prefix, str(value).lower() if prefix == "status" else value))
+        for key, value in sorted((vm.get("tags") or {}).items()):
+            groups.append("cloudafrica_tag_%s" % key)
+            if value not in (None, ""):
+                groups.append("cloudafrica_tag_%s_%s" % (key, value))
         for group in groups:
             actual = self.inventory.add_group(to_safe_group_name(group, force=True, silent=True))
             self.inventory.add_child(actual, host)
