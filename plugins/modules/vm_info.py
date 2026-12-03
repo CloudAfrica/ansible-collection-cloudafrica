@@ -46,6 +46,7 @@ RETURN = r"""
 vms:
   description:
     - VMs in the API's field names, snake-cased (C(vpc_name), C(public_ip), C(cpu.cores)).
+    - The keys of C(tags) keep the spelling you gave them.
   returned: always
   type: list
   elements: dict
@@ -54,6 +55,8 @@ vms:
       name: web-1
       status: running
       public_ip: 203.0.113.10
+      tags:
+        env: prod
 """
 
 from ansible.module_utils.basic import AnsibleModule

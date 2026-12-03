@@ -30,9 +30,15 @@ def snake_case(name):
 
 
 def snake_keys(value):
-    """Snake-case every dict key, recursively. API field names such as ``vpcName`` become ``vpc_name``."""
+    """Snake-case every dict key, recursively. API field names such as ``vpcName`` become ``vpc_name``.
+
+    The keys of ``tags`` are the customer's own labels, so that map is kept as it is.
+    """
     if isinstance(value, dict):
-        return {snake_case(str(k)): snake_keys(v) for k, v in value.items()}
+        return {
+            snake_case(str(k)): v if k == "tags" and isinstance(v, dict) else snake_keys(v)
+            for k, v in value.items()
+        }
     if isinstance(value, list):
         return [snake_keys(v) for v in value]
     return value

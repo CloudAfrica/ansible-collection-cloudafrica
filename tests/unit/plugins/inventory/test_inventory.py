@@ -148,9 +148,88 @@ def test_keyed_groups_compose_and_groups_work(plugin, tmp_path):
     assert hostvars(inv, "web-1")["site"] == "jnb1"
 
 
-def test_tag_groups_are_not_created_in_v0_1(plugin):
-    inv = populate(plugin, [vm("a", publicIp="1.1.1.1")])
-    assert not [g for g in inv.groups if g.startswith("cloudafrica_tag_")]
+def tag_groups(inv):
+    return sorted(g for g in inv.groups if g.startswith("cloudafrica_tag_"))
+
+
+def test_no_tags_means_no_tag_groups(plugin):
+    inv = populate(plugin, [vm("a", publicIp="1.1.1.1", tags={})])
+    assert tag_groups(inv) == []
+
+
+def test_a_tag_gives_a_key_group_and_a_key_value_group(plugin):
+    inv = populate(plugin, [vm("a", publicIp="1.1.1.1", tags={"env": "prod", "team": "web"})])
+    assert tag_groups(inv) == [
+        "cloudafrica_tag_env",
+        "cloudafrica_tag_env_prod",
+        "cloudafrica_tag_team",
+        "cloudafrica_tag_team_web",
+    ]
+    assert [h.name for h in inv.groups["cloudafrica_tag_env_prod"].get_hosts()] == ["web-1"]
+
+
+@pytest.mark.parametrize("value", ["", None])
+def test_a_tag_without_a_value_gives_only_the_key_group(plugin, value):
+    inv = populate(plugin, [vm("a", publicIp="1.1.1.1", tags={"pci": value})])
+    assert tag_groups(inv) == ["cloudafrica_tag_pci"]
+
+
+def tag_warnings(plugin):
+    return [m for m in plugin.warnings if "same group name" in m]
+
+
+@pytest.mark.parametrize(
+    "first, second, group, both",
+    [
+        ({"cost-centre": "x"}, {"cost.centre": "x"}, "cloudafrica_tag_cost_centre", "cost-centre, cost.centre"),
+        ({"env_prod": ""}, {"env": "prod"}, "cloudafrica_tag_env_prod", "env=prod, env_prod"),
+        ({"env": "R&D"}, {"env": "R_D"}, "cloudafrica_tag_env_R_D", "env=R&D, env=R_D"),
+    ],
+)
+def test_two_tags_with_one_safe_group_name_give_a_warning_naming_both(plugin, first, second, group, both):
+    vms = [vm("a", publicIp="1.1.1.1", tags=first), vm("b", name="db", publicIp="1.1.1.2", tags=second)]
+    inv = populate(plugin, vms)
+    assert sorted(h.name for h in inv.groups[group].get_hosts()) == ["db", "web-1"]
+    warned = tag_warnings(plugin)
+    assert len(warned) == 1 and group in warned[0] and both in warned[0]
+
+
+def test_the_same_tag_on_two_hosts_is_not_a_clash(plugin):
+    populate(
+        plugin,
+        [
+            vm("a", publicIp="1.1.1.1", tags={"cost-centre": "x"}),
+            vm("b", name="db", publicIp="1.1.1.2", tags={"cost-centre": "x"}),
+        ],
+    )
+    assert tag_warnings(plugin) == []
+
+
+def test_tag_group_names_are_made_safe_and_two_hosts_share_a_group(plugin):
+    vms = [
+        vm("a", publicIp="1.1.1.1", tags={"cost-centre": "R&D 7"}),
+        vm("b", name="db", publicIp="1.1.1.2", tags={"cost-centre": "R&D 7"}),
+    ]
+    inv = populate(plugin, vms)
+    assert tag_groups(inv) == ["cloudafrica_tag_cost_centre", "cloudafrica_tag_cost_centre_R_D_7"]
+    assert sorted(h.name for h in inv.groups["cloudafrica_tag_cost_centre"].get_hosts()) == ["db", "web-1"]
+
+
+def test_cloudafrica_tags_keeps_the_keys_as_written(plugin):
+    tags = {"CostCentre": "R&D", "env-name": "prod"}
+    inv = populate(plugin, [vm("a", publicIp="1.1.1.1", tags=tags)])
+    assert hostvars(inv, "web-1")["cloudafrica_tags"] == tags
+
+
+def test_keyed_groups_can_use_the_tags_map(plugin, tmp_path):
+    path = write_config(
+        tmp_path,
+        "token: %s\nkeyed_groups:\n  - key: cloudafrica_tags\n    prefix: t\n    separator: '__'\n" % TOKEN,
+    )
+    plugin.loader = DataLoader()
+    plugin._read_config_data(path)
+    plugin._populate([vm("a", publicIp="1.1.1.1", tags={"env": "prod"})])
+    assert "t__env__prod" in plugin.inventory.groups
 
 
 # -- parse: config file, fake API, cache, errors ----------------------------
@@ -207,3 +286,72 @@ def test_an_api_error_is_an_inventory_error_without_the_token(plugin, api, tmp_p
         plugin.parse(plugin.inventory, DataLoader(), path, cache=False)
     assert "read:compute" in str(exc.value)
     assert TOKEN not in str(exc.value)
+
+
+# -- tags filter --------------------------------------------------------------
+
+
+def parse_with(plugin, api, tmp_path, body, cache=False):
+    api.on("GET", "/v1/vms", ok({"data": [vm("a", publicIp="1.1.1.1")]}))
+    path = write_config(tmp_path, "token: %s\nendpoint: %s\n%s" % (TOKEN, api.endpoint, body))
+    plugin.parse(plugin.inventory, DataLoader(), path, cache=cache)
+    return api.seen("GET", "/v1/vms")
+
+
+def test_the_tags_option_is_sent_as_repeated_tag_filters(plugin, api, tmp_path):
+    seen = parse_with(plugin, api, tmp_path, "tags:\n  - env=prod\n  - pci\n")
+    assert seen[0]["query_all"]["tag"] == ["env=prod", "pci"]
+    assert list(plugin.inventory.hosts) == ["web-1"]
+
+
+@pytest.mark.parametrize("body", ["", "tags: []\n", "tags:\n"])
+def test_no_tags_option_sends_no_tag_filter(plugin, api, tmp_path, body):
+    seen = parse_with(plugin, api, tmp_path, body)
+    assert "tag" not in seen[0]["query_all"]
+
+
+def test_a_padded_tags_entry_is_sent_trimmed(plugin, api, tmp_path):
+    seen = parse_with(plugin, api, tmp_path, "tags:\n  - ' env=prod '\n")
+    assert seen[0]["query_all"]["tag"] == ["env=prod"]
+
+
+@pytest.mark.parametrize("body", ["tags: ['']\n", "tags: ['  ']\n", "tags: [env=prod, '']\n"])
+def test_an_empty_tags_entry_is_an_error_before_any_call(plugin, api, tmp_path, body):
+    path = write_config(tmp_path, "token: %s\nendpoint: %s\n%s" % (TOKEN, api.endpoint, body))
+    with pytest.raises(AnsibleError, match="tags: an entry is empty"):
+        plugin.parse(plugin.inventory, DataLoader(), path, cache=False)
+    assert api.requests == []
+
+
+def test_a_bad_tag_filter_shows_the_apis_reason(plugin, api, tmp_path):
+    api.on("GET", "/v1/vms", problem("bad-request", 400, "tag filter 'a=b=c' is not a valid key or key=value"))
+    path = write_config(tmp_path, "token: %s\nendpoint: %s\ntags: ['a=b=c']\n" % (TOKEN, api.endpoint))
+    with pytest.raises(AnsibleError, match="not a valid key or key=value"):
+        plugin.parse(plugin.inventory, DataLoader(), path, cache=False)
+
+
+def test_the_cache_is_keyed_by_the_tags_filter(plugin, api, tmp_path):
+    api.on(
+        "GET",
+        "/v1/vms",
+        ok({"data": [vm("a", publicIp="1.1.1.1")]}),
+        ok({"data": [vm("b", name="db", publicIp="1.1.1.2")]}),
+    )
+    head = "token: %s\nendpoint: %s\ncache: true\ncache_plugin: jsonfile\ncache_connection: %s\n" % (
+        TOKEN,
+        api.endpoint,
+        tmp_path / "cache",
+    )
+
+    def run(extra, hosts):
+        path = write_config(tmp_path, head + extra)
+        plugin.inventory = InventoryData()
+        plugin.parse(plugin.inventory, DataLoader(), path, cache=True)
+        plugin.update_cache_if_changed()  # the inventory manager does this after parse
+        assert list(plugin.inventory.hosts) == hosts
+
+    run("", ["web-1"])
+    run("", ["web-1"])
+    assert len(api.seen("GET", "/v1/vms")) == 1, "the same config should be served from the cache"
+    run("tags: [env=prod]\n", ["db"])
+    assert len(api.seen("GET", "/v1/vms")) == 2, "a changed tags filter must not read the unfiltered cache"

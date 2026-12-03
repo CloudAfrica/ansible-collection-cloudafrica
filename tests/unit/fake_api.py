@@ -44,6 +44,7 @@ class FakeApi:
                             "method": self.command,
                             "path": parts.path,
                             "query": {k: v[0] for k, v in parse_qs(parts.query).items()},
+                            "query_all": parse_qs(parts.query),
                             "headers": {k.lower(): v for k, v in self.headers.items()},
                             "body": sent,
                         }

@@ -42,13 +42,13 @@ API_USES = {
     "list_vms": {
         "method": "GET",
         "path": "/v1/vms",
-        "query": ["cursor", "limit"],
+        "query": ["cursor", "limit", "tag"],
         "reads": {
             "CursorPagePublicVmDto": ["data", "nextCursor"],
             "PublicVmDto": [
                 "id", "name", "slug", "status", "cpu", "memory", "disk", "privateIp", "publicIp",
                 "image", "datacenter", "vpcName", "vpcId", "placementGroupId", "createdAt",
-                "kubernetesClusterId",
+                "kubernetesClusterId", "tags",
             ],
         },
     },
@@ -175,15 +175,18 @@ class CloudAfricaClient:
 
     # -- public calls -------------------------------------------------------
 
-    def list_vms(self):
-        """Every VM the token can see, following nextCursor."""
+    def list_vms(self, tags=()):
+        """Every VM the token can see, following nextCursor.
+
+        Each entry of ``tags`` is sent as a repeated ``tag`` filter (``env`` or ``env=prod``); the VM must match all.
+        """
         vms = []
         seen = set()
         cursor = None
         while True:
-            query = {"limit": PAGE_LIMIT}
+            query = [("limit", PAGE_LIMIT)] + [("tag", tag) for tag in tags]
             if cursor:
-                query["cursor"] = cursor
+                query.append(("cursor", cursor))
             page = self._request("GET", "/v1/vms", query=query)[2]
             vms.extend(page.get("data") or [])
             cursor = page.get("nextCursor")

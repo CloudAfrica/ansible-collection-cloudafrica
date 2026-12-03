@@ -47,6 +47,11 @@ def test_snake_keys_handles_nested_fields():
     }
 
 
+def test_snake_keys_keeps_the_tags_map_as_written():
+    tags = {"CostCentre": "R&D", "envName": "prod", "a-b": "c"}
+    assert snake_keys({"vpcName": 1, "tags": tags}) == {"vpc_name": 1, "tags": tags}
+
+
 def test_vm_info_returns_all_vms_snake_cased_and_never_changed(api, make_client):
     api.on("GET", VMS, listing(vm("a"), vm("b", name="db-1")))
     result = run_vm_info(make_client())
