@@ -19,6 +19,8 @@ description:
     C(cloudafrica_status_<status>). A VM with tags is also in C(cloudafrica_tag_<key>) for each tag, and in
     C(cloudafrica_tag_<key>_<value>) for each tag that has a value. Group names are made safe for Ansible, so
     C(cost-centre) becomes C(cost_centre).
+    Two different tags can give the same group name, for example C(cost-centre) and C(cost.centre), or the key
+    C(env_prod) and C(env=prod). Their VMs then share the group, and the plugin shows a warning.
   - The tags are the host variable C(cloudafrica_tags), a map from key to value. The keys keep the spelling you gave them.
 options:
   plugin:
@@ -143,6 +145,7 @@ class InventoryModule(BaseInventoryPlugin, Constructable, Cacheable):
         return filters
 
     def _populate(self, vms):
+        self._tag_origins = {}
         field = self.get_option("hostname")
         names = self._assign_names(dedupe_by_id(vms), field)
         wanted = {str(s).lower() for s in self.get_option("status")}
@@ -167,6 +170,7 @@ class InventoryModule(BaseInventoryPlugin, Constructable, Cacheable):
             self._set_composite_vars(self.get_option("compose"), variables, name, strict)
             self._add_host_to_composed_groups(self.get_option("groups"), variables, name, strict)
             self._add_host_to_keyed_groups(self.get_option("keyed_groups"), variables, name, strict)
+        self._warn_on_tag_group_clashes()
 
     def _assign_names(self, vms, field):
         """Name each VM. The earliest createdAt keeps a shared name, so an existing host keeps its name."""
@@ -195,6 +199,24 @@ class InventoryModule(BaseInventoryPlugin, Constructable, Cacheable):
                 return str(value)
         return None
 
+    def _tag_group(self, name, tag):
+        """Note which tag a group name came from, so that two tags sharing one safe name can be reported."""
+        safe = to_safe_group_name(name, force=True, silent=True)
+        self._tag_origins.setdefault(safe, set()).add(tag)
+        return name
+
+    def _warn_on_tag_group_clashes(self):
+        clashes = [
+            "%s (%s)" % (group, ", ".join(sorted(tags)))
+            for group, tags in sorted(self._tag_origins.items())
+            if len(tags) > 1
+        ]
+        if clashes:
+            self.display.warning(
+                "cloudafrica: different tags give the same group name, so their VMs share the group: %s"
+                % "; ".join(clashes)
+            )
+
     def _add_default_groups(self, host, vm):
         groups = ["cloudafrica"]
         for prefix, field in (("dc", "datacenter"), ("vpc", "vpcName"), ("status", "status")):
@@ -202,9 +224,9 @@ class InventoryModule(BaseInventoryPlugin, Constructable, Cacheable):
             if value:
                 groups.append("cloudafrica_%s_%s" % (prefix, str(value).lower() if prefix == "status" else value))
         for key, value in sorted((vm.get("tags") or {}).items()):
-            groups.append("cloudafrica_tag_%s" % key)
+            groups.append(self._tag_group("cloudafrica_tag_%s" % key, str(key)))
             if value not in (None, ""):
-                groups.append("cloudafrica_tag_%s_%s" % (key, value))
+                groups.append(self._tag_group("cloudafrica_tag_%s_%s" % (key, value), "%s=%s" % (key, value)))
         for group in groups:
             actual = self.inventory.add_group(to_safe_group_name(group, force=True, silent=True))
             self.inventory.add_child(actual, host)

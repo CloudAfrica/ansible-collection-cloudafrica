@@ -26,7 +26,8 @@ Level: a service-account token also needs one. `Viewer` is enough for the invent
 ## Tags
 
 A VM's tags are the host variable `cloudafrica_tags`, a map from key to value. A VM is in the group
-`cloudafrica_tag_<key>` for each tag, and in `cloudafrica_tag_<key>_<value>` for each tag that has a value. To list
+`cloudafrica_tag_<key>` for each tag, and in `cloudafrica_tag_<key>_<value>` for each tag that has a value. Group names are made safe, so two different tags can share one group (`cost-centre`
+and `cost.centre`, or the key `env_prod` and `env=prod`). The plugin then shows a warning. To list
 only some VMs, set `tags` in the inventory file. The API applies it. A VM must match every entry.
 
 ```yaml
