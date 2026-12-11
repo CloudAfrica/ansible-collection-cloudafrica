@@ -1,0 +1,57 @@
+name: Collection bug
+description: A plugin fails, returns wrong data, or changes something other than what you asked.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This form is for the collection itself. For your account, a VM or a bill, write to support@cloudafrica.net.
+
+        Remove tokens and personal data from anything you paste.
+  - type: input
+    id: collection
+    attributes:
+      label: Collection version
+      description: The version from `ansible-galaxy collection list cloudafrica.cloud`.
+      placeholder: "0.1.0"
+    validations:
+      required: true
+  - type: input
+    id: core
+    attributes:
+      label: ansible-core version
+      description: The first line of `ansible --version`.
+    validations:
+      required: true
+  - type: dropdown
+    id: plugin
+    attributes:
+      label: Plugin
+      options:
+        - cloudafrica.cloud.inventory
+        - cloudafrica.cloud.vm_info
+        - cloudafrica.cloud.vm_action
+    validations:
+      required: true
+  - type: textarea
+    id: task
+    attributes:
+      label: Task or inventory file
+      description: The smallest example that shows the problem.
+      render: yaml
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Output
+      description: The error, or the output you did not expect. Run with `-vvv` if the error is not clear.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true

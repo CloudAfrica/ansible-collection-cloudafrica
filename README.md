@@ -66,19 +66,21 @@ plugin: cloudafrica.cloud.inventory
 tags: [env=prod, team]   # key=value, or a key alone
 ```
 
-## Development
+## Examples and options
+
+Every plugin documents its options and carries examples. Read them with `ansible-doc`:
 
 ```sh
-# ansible-test needs the collection under ansible_collections/cloudafrica/cloud
-mkdir -p ansible_collections/cloudafrica && git clone . ansible_collections/cloudafrica/cloud
-cd ansible_collections/cloudafrica/cloud
-ansible-test sanity --docker default
-ansible-test units --docker default
-python tools/drift_check.py
+ansible-doc -t inventory cloudafrica.cloud.inventory
+ansible-doc cloudafrica.cloud.vm_info
+ansible-doc cloudafrica.cloud.vm_action
 ```
 
-`openapi.json` is pinned; `openapi.source` records where it came from. `tools/drift_check.py` checks every call the
-client makes, request bodies included (the `API_USES` table in `plugins/module_utils/client.py`), against it.
+The same text is in [`plugins/`](https://github.com/CloudAfrica/ansible-collection-cloudafrica/tree/main/plugins).
+
+## Contribute
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) to run the tests. Report a collection bug, a documentation problem or a feature request as a [GitHub issue](https://github.com/CloudAfrica/ansible-collection-cloudafrica/issues/new/choose). For your account, a VM or a bill, write to support@cloudafrica.net. Report a security problem to the same address, as [SECURITY.md](SECURITY.md) says.
 
 ## Licence
 
