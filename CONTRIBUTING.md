@@ -11,6 +11,8 @@ mkdir -p ansible_collections/cloudafrica && git clone . ansible_collections/clou
 cd ansible_collections/cloudafrica/cloud
 ```
 
+The clone holds only what you have committed, so commit your change before you run the checks. `ansible_collections/` is scratch: do not commit it.
+
 ## Check a change
 
 Run these from that directory. The `Tests` workflow runs all three on every pull request.

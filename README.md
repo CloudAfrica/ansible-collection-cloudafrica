@@ -80,7 +80,7 @@ The same text is in [`plugins/`](https://github.com/CloudAfrica/ansible-collecti
 
 ## Contribute
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) to run the tests. Report a collection bug, a documentation problem or a feature request as a [GitHub issue](https://github.com/CloudAfrica/ansible-collection-cloudafrica/issues/new/choose). For your account, a VM or a bill, write to support@cloudafrica.net. Report a security problem to the same address, as [SECURITY.md](SECURITY.md) says.
+See [CONTRIBUTING.md](https://github.com/CloudAfrica/ansible-collection-cloudafrica/blob/main/CONTRIBUTING.md) to run the tests. Report a collection bug, a documentation problem or a feature request as a [GitHub issue](https://github.com/CloudAfrica/ansible-collection-cloudafrica/issues/new/choose). For your account, a VM or a bill, write to support@cloudafrica.net. Report a security problem to the same address, as [SECURITY.md](https://github.com/CloudAfrica/ansible-collection-cloudafrica/blob/main/SECURITY.md) says.
 
 ## Licence
 
