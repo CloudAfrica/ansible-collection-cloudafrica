@@ -6,3 +6,4 @@ tests/output/
 .pytest_cache/
 tests/integration/integration_config.yml
 tests/integration/inventory
+ansible_collections/
