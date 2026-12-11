@@ -11,7 +11,7 @@ mkdir -p ansible_collections/cloudafrica && git clone . ansible_collections/clou
 cd ansible_collections/cloudafrica/cloud
 ```
 
-The clone holds only what you have committed, so commit your change before you run the checks. `ansible_collections/` is scratch: do not commit it.
+The clone holds only what you have committed, so commit your change, then run `git pull` in the clone before you run the checks. The `ansible_collections/` directory is git-ignored scratch.
 
 ## Check a change
 

@@ -18,6 +18,7 @@ build_ignore:
   - .git
   - .github
   - tests/output
+  - ansible_collections
   - tools
   - openapi.json
   - openapi.source
